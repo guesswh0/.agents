@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from claude_agent_sdk import ToolPermissionContext
@@ -152,6 +153,25 @@ async def query(prompt, options):
             await asyncio.sleep(20)
             child.kill()
             await child.wait()
+        return
+    elif case.startswith("zombie_group_"):
+        children.append(
+            subprocess.Popen(
+                [
+                    sys.executable,
+                    str(Path(__file__).with_name("zombie_group.py")),
+                    str(cwd),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        )
+        while not (cwd / "holder.pid").exists():
+            await asyncio.sleep(0.01)
+        if case == "zombie_group_completed":
+            yield result_message(session, result="answer")
+        else:
+            await asyncio.sleep(60)
         return
     elif case == "workflow_metrics":
         directory = (

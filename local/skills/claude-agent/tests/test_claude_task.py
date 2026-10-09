@@ -66,7 +66,7 @@ class AdapterTests(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.communicate(timeout=6)
-        for name in ["child.pid", "sdk.pid"]:
+        for name in ["child.pid", "sdk.pid", "holder.pid"]:
             path = self.project / name
             if path.exists():
                 try:
@@ -627,7 +627,7 @@ class AdapterTests(unittest.TestCase):
                 else:
                     process.send_signal(signum)
                 result = self.finish(process)
-                self.assertEqual(result["status"], "cancelled")
+                self.assertEqual(result["status"], "cancelled", result)
                 self.assert_stopped(child)
                 self.assert_stopped(sdk)
 
@@ -639,6 +639,26 @@ class AdapterTests(unittest.TestCase):
         result = self.finish(process)
         self.assertEqual(result["status"], "timed_out")
         self.assert_stopped(child)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin zombie-group semantics")
+    def test_zombie_only_group_without_forced_kill_preserves_result(self):
+        for ending in ("completed", "cancelled", "timed_out"):
+            with self.subTest(ending=ending):
+                for name in ("holder.pid", "sdk.pid"):
+                    (self.project / name).unlink(missing_ok=True)
+                args = ("--idle-timeout", "1") if ending == "timed_out" else ()
+                process = self.start(*args, case=f"zombie_group_{ending}")
+                holder = self.wait_for_file("holder.pid")
+                sdk = self.wait_for_file("sdk.pid")
+                try:
+                    if ending == "cancelled":
+                        process.send_signal(signal.SIGTERM)
+                    result = self.finish(process)
+                    self.assertEqual(result["status"], ending, result)
+                    self.assert_stopped(sdk)
+                finally:
+                    os.kill(holder, signal.SIGTERM)
+                    self.assert_stopped(holder)
 
     def test_watchdog_runs_while_host_stdout_is_blocked(self):
         process = self.start("--workflow", "--idle-timeout", "1", case="blocked_host")

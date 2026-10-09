@@ -9,6 +9,7 @@ import sys
 import time
 
 from _contracts import Job, Outcome, WorkerEvent
+from _darwin import group_is_finished
 from _output import EventOutput
 from _result import finalize
 
@@ -18,6 +19,9 @@ def signal_group(pid, signum):
         os.killpg(pid, signum)
     except ProcessLookupError:
         pass
+    except PermissionError:
+        if sys.platform != "darwin" or not group_is_finished(pid):
+            raise
 
 
 def group_exists(pid):
@@ -26,6 +30,10 @@ def group_exists(pid):
         return True
     except ProcessLookupError:
         return False
+    except PermissionError:
+        if sys.platform != "darwin" or not group_is_finished(pid):
+            raise
+        return False
 
 
 class Shutdown:
@@ -33,6 +41,7 @@ class Shutdown:
         self.pid = pid
         self.reason = None
         self.deadline = None
+        self.forced = False
 
     def request(self, reason):
         # once cleanup starts, later signals must not change its cause
@@ -46,9 +55,12 @@ class Shutdown:
             signal_group(self.pid, signal.SIGTERM)
 
     def force_if_due(self):
+        if self.forced:
+            return True
         if self.deadline is None or time.monotonic() < self.deadline:
             return False
         signal_group(self.pid, signal.SIGKILL)
+        self.forced = True
         return True
 
 
@@ -58,6 +70,7 @@ def supervise(lease_fd, job, output):
     outcome = None
     error = None
     shutdown = None
+    cleanup_complete = False
     buffer = b""
     stdout_open = True
     last_activity = time.monotonic()
@@ -117,7 +130,7 @@ def supervise(lease_fd, job, output):
                 ):
                     shutdown.request("timed_out")
                 exited = process.poll() is not None
-                if exited and group_exists(process.pid):
+                if exited and not shutdown.forced and group_exists(process.pid):
                     if outcome is None:
                         shutdown.request("failed")
                     else:
@@ -128,6 +141,7 @@ def supervise(lease_fd, job, output):
                     and not stdout_open
                     and (forced or not group_exists(process.pid))
                 ):
+                    cleanup_complete = True
                     break
             if outcome is None:
                 error = "SDK worker ended before its final result"
@@ -139,7 +153,9 @@ def supervise(lease_fd, job, output):
             error = str(exc)
         finally:
             if process is not None:
-                signal_group(process.pid, signal.SIGKILL)
+                # macos can reject further group operations while only zombies remain
+                if not cleanup_complete and not (shutdown and shutdown.forced):
+                    signal_group(process.pid, signal.SIGKILL)
                 process.wait()
                 process.stdout.close()
             for fd in (reader, writer):
