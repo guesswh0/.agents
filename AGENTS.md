@@ -15,7 +15,7 @@
 - For local development, prefer natively installed services (brew services) over Docker for infrastructure dependencies such as RabbitMQ, Redis, and Postgres.
 
 ## Quality standards
-- Take responsibility for the quality of your own work and results you accept from other agents.
+- Take responsibility for the quality and readiness of your own work.
 - Use your best professional judgment and aim for work you can take pride in. Maintain that standard regardless of effort already spent.
 - Present a result as finished only after you have independently judged it excellent for the task.
 
