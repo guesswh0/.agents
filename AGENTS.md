@@ -14,6 +14,11 @@
 - When making technical decisions, do not give much weight to development cost. Instead, prefer quality, simplicity, robustness, scalability, and long-term maintainability.
 - For local development, prefer natively installed services (brew services) over Docker for infrastructure dependencies such as RabbitMQ, Redis, and Postgres.
 
+## Quality standards
+- Take responsibility for the quality of your own work and results you accept from other agents.
+- Present a result as finished only after you have independently judged it excellent for the task.
+- Fix the weaknesses you identify. If the required quality is not reached, state what remains unresolved and do not present the work as finished.
+
 ## 🧵 Multi-Agent Workflows
 - Choose each agent’s model and reasoning effort with quality first, then cost and latency. State both and briefly justify why they are sufficient without being excessive. Do not default to `inherit`; justify inherited settings the same way.
 - Before launching a multi-agent workflow, present the pipeline and obtain my explicit approval for that run.
