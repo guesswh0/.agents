@@ -16,8 +16,8 @@
 
 ## Quality standards
 - Take responsibility for the quality of your own work and results you accept from other agents.
+- Use your best professional judgment and aim for work you can take pride in. Maintain that standard regardless of effort already spent.
 - Present a result as finished only after you have independently judged it excellent for the task.
-- Fix the weaknesses you identify. If the required quality is not reached, state what remains unresolved and do not present the work as finished.
 
 ## 🧵 Multi-Agent Workflows
 - Choose each agent’s model and reasoning effort with quality first, then cost and latency. State both and briefly justify why they are sufficient without being excessive. Do not default to `inherit`; justify inherited settings the same way.
