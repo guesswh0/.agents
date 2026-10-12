@@ -23,7 +23,3 @@
 - Choose each agent’s model and reasoning effort with quality first, then cost and latency. State both and briefly justify why they are sufficient without being excessive. Do not default to `inherit`; justify inherited settings the same way.
 - Before launching a multi-agent workflow, present the pipeline and obtain my explicit approval for that run.
 - Present the plan for approval as a compact pipeline only: phases in order, agent count per phase, and model + effort per agent (state "inherit session model" explicitly when that is the choice), with a one-line rationale for each choice.
-
-## 🧹 The "Boy Scout" Rule (Engineering Excellence)
-- **UI/UX:** When end-to-end testing a product, be picky about the UI you see and be obsessed with pixel perfection. If something clearly looks off, even if it is not directly related to what you are doing, try to get it fixed along or at least mention it.
-- **Codebase Health:** Apply that same high standard to engineering excellence: lint, test failures, and test flakiness. If you see one, even if it is not caused by what you are working on right now, still get it fixed.
