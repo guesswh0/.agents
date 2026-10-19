@@ -29,6 +29,8 @@ Auto-compaction is enabled for this invocation without changing saved settings. 
 
 Keep stdin open (`exec_command` with `tty: true` in Codex). On `approval_required` or `question_required`, follow [User input](references/input.md) to relay the request and return the user's response.
 
+Every run supports event waiting. Retain the `run_id` from `started` and use the separate `wait` command as described in [Event waiting](references/waiting.md). Keep the main process handle for replies and cancellation.
+
 `--access none`, `read`, and `edit` select file tools; all profiles include `AskUserQuestion`. Shell access uses repeatable `--allow-command` rules such as `--allow-command 'git diff *'`. These profiles are not a filesystem sandbox: native hooks, connectors, and permission rules remain active. Claude's configured permission mode is used unless `--permission-mode` is supplied.
 
 For a dynamic workflow, read [references/workflows.md](references/workflows.md) before starting.

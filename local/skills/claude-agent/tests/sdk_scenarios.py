@@ -136,6 +136,18 @@ async def query(prompt, options):
             await asyncio.sleep(30)
         yield result_message(session, result="finished after sustained activity")
         return
+    elif case in {"controlled_interaction", "controlled_large_question"}:
+        while not (cwd / "release-question").exists():
+            await asyncio.sleep(0.01)
+        requests = json.loads(os.environ["ADAPTER_TEST_REQUESTS"])
+        if case == "controlled_large_question":
+            requests[0]["input"]["questions"][0]["question"] = "x" * 1000000
+        await interact(options, requests)
+        (cwd / "interaction-complete").write_text("1")
+        while not (cwd / "release-result").exists():
+            await asyncio.sleep(0.01)
+        yield result_message(session, result="requests resolved")
+        return
     elif case in {"interaction", "slow_question"}:
         if case == "slow_question":
             yield stream_event({"type": "message_start"})

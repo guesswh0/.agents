@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import selectors
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -117,8 +118,8 @@ class AdapterTests(unittest.TestCase):
         process.stdin.write((json.dumps(message) + "\n").encode())
         process.stdin.flush()
 
-    def finish(self, process, timeout=8):
-        output, errors = process.communicate(timeout=timeout)
+    def finish(self, process, timeout=8, *, input=None):
+        output, errors = process.communicate(input=input, timeout=timeout)
         events = [json.loads(line) for line in output.splitlines()]
         self.assertFalse(any(event["type"].startswith("_") for event in events))
         results = [event for event in events if event["type"] == "result"]
@@ -195,8 +196,13 @@ class AdapterTests(unittest.TestCase):
     def test_normal_result_and_literal_prompt(self):
         prompt = "/compact\nКедр @/tmp/reference.md $(touch injected) `touch injected`"
         self.brief.write_text(prompt)
-        result = self.finish(self.start("--model", "opus", "--effort", "low"))
+        process = self.start("--model", "opus", "--effort", "low")
+        started = self.next_event(process, "started")
+        result = self.finish(process)
         self.assertEqual(result["status"], "completed")
+        self.assertEqual(str(uuid.UUID(started["run_id"])), started["run_id"])
+        self.assertEqual(result["run_id"], started["run_id"])
+        self.assertEqual(self.finish_wait(self.start_wait(result["run_id"])), result)
         returned = json.loads(result["result"])
         self.assertEqual(returned["prompt"], prompt)
         self.assertFalse((self.project / "injected").exists())
@@ -210,6 +216,13 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(options["model"], "opus")
         self.assertEqual(options["effort"], "low")
         self.assertTrue(options["verbatim_prompts"])
+
+    def test_stdin_brief_supports_waiting_for_the_result(self):
+        prompt = "Review the literal brief from stdin: Кедр"
+        result = self.finish(self.start("--prompt-file", "-"), input=prompt.encode())
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(json.loads(result["result"])["prompt"], prompt)
+        self.assertEqual(self.finish_wait(self.start_wait(result["run_id"])), result)
 
     def test_model_and_effort_only_override_when_requested(self):
         cases = [
@@ -422,8 +435,9 @@ class AdapterTests(unittest.TestCase):
         self.assertFalse(result["presentation_warnings"])
         self.assertIsNone(result["answer_file"])
         self.assertFalse(
-            (Path(self.env["CLAUDE_CONFIG_DIR"]) / "claude-agent").exists()
+            (Path(self.env["CLAUDE_CONFIG_DIR"]) / "claude-agent" / "answers").exists()
         )
+        self.assertEqual(self.finish_wait(self.start_wait(result["run_id"])), result)
 
     def test_requested_approval_waits_for_exact_reply_and_final_synthesis(self):
         process = self.start("--workflow", "--permission-mode", "auto", case="workflow")
@@ -790,6 +804,223 @@ class AdapterTests(unittest.TestCase):
         self.assertIsNone(process.poll())
         self.reply(process, event, response="Use the defaults")
         self.assertEqual(self.finish(process)["status"], "completed")
+
+    def start_wait(self, run_id, timeout=10):
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-B",
+                str(ADAPTER),
+                "wait",
+                run_id,
+                "--timeout",
+                str(timeout),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=self.env,
+        )
+        self.processes.append(process)
+        return process
+
+    def finish_wait(self, process, code=0, timeout=3):
+        output, errors = process.communicate(timeout=timeout)
+        self.assertEqual(process.returncode, code, errors.decode())
+        self.assertEqual(errors, b"")
+        events = [json.loads(line) for line in output.splitlines()]
+        self.assertEqual(len(events), 1)
+        return events[0]
+
+    def test_wait_delivers_question_and_result_without_consuming_main_channel(self):
+        process = self.start(case="controlled_interaction", requests=[self.question()])
+        run_id = self.next_event(process, "started")["run_id"]
+        waiter = self.start_wait(run_id)
+        (self.project / "release-question").touch()
+        question = self.finish_wait(waiter)
+        self.assertEqual(question, self.next_event(process, "question_required"))
+        self.assertEqual(self.finish_wait(self.start_wait(run_id)), question)
+        self.reply(process, question, response="Text", input_sha256="wrong")
+        self.next_event(process, "control_error")
+        self.assertEqual(self.finish_wait(self.start_wait(run_id)), question)
+        self.reply(process, question, response="Text")
+        self.next_event(process, "answer_accepted")
+        self.wait_for_file("interaction-complete")
+        self.assertEqual(
+            self.finish_wait(self.start_wait(run_id, 0.1))["type"], "wait_timeout"
+        )
+        waiter = self.start_wait(run_id)
+        (self.project / "release-result").touch()
+        result = self.finish_wait(waiter)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result, self.finish(process))
+        self.assertEqual(self.finish_wait(self.start_wait(run_id)), result)
+
+    def test_wait_timeout_and_cancellation_leave_claude_and_stdin_alive(self):
+        marker = self.project / "wait-accepted"
+        self.env["ADAPTER_TEST_WAIT_ACCEPT"] = str(marker)
+        process = self.start(case="controlled_interaction", requests=[self.question()])
+        run_id = self.next_event(process, "started")["run_id"]
+        self.assertEqual(
+            self.finish_wait(self.start_wait(run_id, 0.1)),
+            {"type": "wait_timeout", "run_id": run_id},
+        )
+        self.wait_for_file(f"{marker.name}.1")
+        for index, stop in enumerate((signal.SIGTERM, signal.SIGINT), start=2):
+            with self.subTest(signal=stop):
+                waiter = self.start_wait(run_id)
+                self.wait_for_file(f"{marker.name}.{index}")
+                self.assertIsNone(waiter.poll())
+                waiter.send_signal(stop)
+                if stop == signal.SIGINT:
+                    self.assertEqual(
+                        self.finish_wait(waiter, code=130),
+                        {"type": "wait_cancelled", "run_id": run_id},
+                    )
+                else:
+                    self.assertEqual(waiter.communicate(timeout=3), (b"", b""))
+                    self.assertEqual(waiter.returncode, -signal.SIGTERM)
+                self.assertIsNone(process.poll())
+        (self.project / "release-question").touch()
+        question = self.finish_wait(self.start_wait(run_id))
+        self.next_event(process, "question_required")
+        self.reply(process, question, response="Continue")
+        (self.project / "release-result").touch()
+        self.assertEqual(self.finish(process)["status"], "completed")
+
+    def test_wait_overflow_is_structured_and_leaves_owner_alive(self):
+        process = self.start(case="controlled_interaction", requests=[])
+        run_id = self.next_event(process, "started")["run_id"]
+        event = self.finish_wait(self.start_wait(run_id, 1e300), code=2)
+        self.assertEqual(event["type"], "wait_error")
+        self.assertEqual(event["run_id"], run_id)
+        self.assertIsNone(process.poll())
+        (self.project / "release-question").touch()
+        (self.project / "release-result").touch()
+        self.assertEqual(self.finish(process)["status"], "completed")
+
+    def test_wait_retention_failure_does_not_lose_the_main_result(self):
+        self.env["ADAPTER_TEST_RESULT_SAVE_ERROR"] = "1"
+        result = self.finish(self.start())
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(json.loads(result["result"])["prompt"], self.brief.read_text())
+        self.assertTrue(
+            any(
+                "test result retention failure" in warning
+                for warning in result["presentation_warnings"]
+            )
+        )
+        directory = (
+            Path(self.env["CLAUDE_CONFIG_DIR"])
+            / "claude-agent"
+            / "runs"
+            / result["run_id"]
+        )
+        self.assertFalse((directory / "result.json").exists())
+        event = self.finish_wait(self.start_wait(result["run_id"]), code=2)
+        self.assertEqual(event["type"], "wait_error")
+
+    def test_unread_wait_client_does_not_block_supervisor_input_timeout(self):
+        marker = self.project / "wait-accepted"
+        self.env["ADAPTER_TEST_WAIT_ACCEPT"] = str(marker)
+        process = self.start(
+            "--input-timeout",
+            "2",
+            "--idle-timeout",
+            "1",
+            case="controlled_large_question",
+            requests=[self.question()],
+        )
+        run_id = self.next_event(process, "started")["run_id"]
+        directory = (
+            Path(self.env["CLAUDE_CONFIG_DIR"]) / "claude-agent" / "runs" / run_id
+        )
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)
+            client.connect((directory / "endpoint").read_text())
+            self.wait_for_file(f"{marker.name}.1")
+            (self.project / "release-result").touch()
+            (self.project / "release-question").touch()
+            question = self.next_event(process, "question_required")
+            self.assertEqual(
+                len(question["tool_input"]["questions"][0]["question"]), 1000000
+            )
+            process.wait(timeout=5)
+            result = self.finish(process)
+            self.assertEqual(result["status"], "timed_out")
+            self.assertIn("User input wait expired", result["error"])
+            self.assertEqual(self.finish_wait(self.start_wait(run_id)), result)
+        self.assert_stopped(self.wait_for_file("sdk.pid"))
+
+    def test_wait_clears_denied_permission_and_preserves_denial(self):
+        request = {"name": "Read", "input": {"file_path": "private.txt"}}
+        process = self.start(case="controlled_interaction", requests=[request])
+        run_id = self.next_event(process, "started")["run_id"]
+        (self.project / "release-question").touch()
+        permission = self.finish_wait(self.start_wait(run_id))
+        self.next_event(process, "approval_required")
+        self.decision(process, permission, "deny", message="Not allowed")
+        self.wait_for_file("interaction-complete")
+        self.assertEqual(
+            self.finish_wait(self.start_wait(run_id, 0.1))["type"], "wait_timeout"
+        )
+        (self.project / "release-result").touch()
+        result = self.finish_wait(self.start_wait(run_id))
+        self.assertEqual(result["status"], "needs_permission")
+        self.assertEqual(self.handled(0)["behavior"], "deny")
+        self.assertEqual(result, self.finish(process))
+
+    def test_wait_replays_terminal_failure_and_resume_has_a_new_run_id(self):
+        first = self.finish(self.start(case="crash"))
+        self.assertEqual(first["status"], "failed")
+        self.assertEqual(self.finish_wait(self.start_wait(first["run_id"])), first)
+        second = self.finish(self.start("--resume", first["session_id"]))
+        self.assertEqual(first["session_id"], second["session_id"])
+        self.assertNotEqual(first["run_id"], second["run_id"])
+        self.assertEqual(self.finish_wait(self.start_wait(second["run_id"])), second)
+
+    def test_wait_parent_loss_still_cleans_up_sdk_and_children(self):
+        process = self.start(case="stubborn")
+        run_id = self.next_event(process, "started")["run_id"]
+        child = self.wait_for_file("child.pid")
+        sdk = self.wait_for_file("sdk.pid")
+        waiter = self.start_wait(run_id)
+        process.kill()
+        result = self.finish_wait(waiter, timeout=6)
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual(result, self.finish(process))
+        self.assert_stopped(child)
+        self.assert_stopped(sdk)
+
+    def test_wait_unknown_run_is_not_a_task_result(self):
+        event = self.finish_wait(self.start_wait(str(uuid.uuid4())), code=2)
+        self.assertEqual(event["type"], "wait_error")
+
+    def test_wait_preserves_input_and_idle_timeouts_as_terminal_results(self):
+        process = self.start(
+            "--input-timeout",
+            "1.5",
+            "--idle-timeout",
+            "1",
+            case="interaction",
+            requests=[self.question()],
+        )
+        run_id = self.next_event(process, "started")["run_id"]
+        self.next_event(process, "question_required")
+        process.wait(timeout=4)
+        result = self.finish(process)
+        self.assertEqual(result["status"], "timed_out")
+        self.assertIn("User input wait expired", result["error"])
+        self.assertEqual(self.finish_wait(self.start_wait(run_id)), result)
+        (self.project / "sdk.pid").unlink()
+        process = self.start("--idle-timeout", "1", case="blocked_event_loop")
+        run_id = self.next_event(process, "started")["run_id"]
+        sdk = self.wait_for_file("sdk.pid")
+        result = self.finish_wait(self.start_wait(run_id), timeout=6)
+        self.assertEqual(result["status"], "timed_out")
+        self.assertIn("No Claude activity", result["error"])
+        self.assertEqual(self.finish(process), result)
+        self.assert_stopped(sdk)
 
 
 if __name__ == "__main__":

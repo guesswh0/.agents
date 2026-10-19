@@ -103,6 +103,19 @@ python3 "$skill_root/scripts/claude_task.py" \
 
 Replace `SESSION_UUID` with the actual UUID. Calls to one session must run sequentially with the same working directory. Codex keeps the ID in chat context; Claude Code stores the conversation history. Another Codex chat does not automatically receive this ID.
 
+### Wait for an event
+
+Every run supports event waiting. `started` includes a fresh `run_id` for this invocation, including session resumes and workflows.
+The main process stays alive while a separate command waits for a question, permission request, or terminal result:
+
+```sh
+python3 "$skill_root/scripts/claude_task.py" wait RUN_UUID --timeout 50
+```
+
+Reply through the original process's stdin.
+Timeout or cancellation of the wait leaves the main process running.
+See [Event waiting](references/waiting.md) for event handling, retained results, and exit codes.
+
 ## Dynamic workflows
 
 Explicitly request a dynamic workflow in `work/workflow-task.txt`, then run:
@@ -181,6 +194,7 @@ flowchart LR
 | [scripts/_result.py](scripts/_result.py) | Final status, summary, answer export, and exit code. |
 | [scripts/_activity.py](scripts/_activity.py) | Observable activity detection for the idle watchdog. |
 | [scripts/_output.py](scripts/_output.py) | Buffered host event forwarding independent of watchdog checks. |
+| [scripts/_wait.py](scripts/_wait.py) | Local event waiting and retained terminal results. |
 | [scripts/_presentation.py](scripts/_presentation.py) | Native workflow metrics and verbatim answer export. |
 | [scripts/install_runtime.py](scripts/install_runtime.py) | Local Python runtime setup. |
 | [scripts/requirements.txt](scripts/requirements.txt) | Pinned SDK dependency. |

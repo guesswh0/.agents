@@ -1,6 +1,7 @@
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any, TypedDict
+import uuid
 
 
 class WorkerEvent(StrEnum):
@@ -31,6 +32,7 @@ class Job:
     idle_timeout: float = 900
     input_timeout: float = 3600
     claude_env: dict[str, str] = field(default_factory=dict)
+    run_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
     @property
     def base(self):
@@ -39,6 +41,7 @@ class Job:
             "cwd": self.cwd,
             "requested_model": self.model,
             "effort": self.effort,
+            "run_id": self.run_id,
         }
 
 

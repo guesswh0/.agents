@@ -12,6 +12,7 @@ from _contracts import Job, Outcome, WorkerEvent
 from _darwin import group_is_finished
 from _output import EventOutput
 from _result import finalize
+from _wait import WaitableOutput
 
 
 def signal_group(pid, signum):
@@ -117,6 +118,7 @@ def supervise(lease_fd, job, output):
                             elif kind == WorkerEvent.INPUT_RESUME:
                                 input_wait = False
                                 last_activity = time.monotonic()
+                                output.clear_request()
                             elif kind == WorkerEvent.SHUTDOWN:
                                 shutdown.request(event["status"])
                             elif outcome is None:
@@ -174,6 +176,7 @@ def main():
     output = EventOutput(sys.stdout.fileno())
     # the launcher alone owns the lease writer, so even sigkill closes it
     try:
+        output = WaitableOutput(job, output)
         event, exit_code = supervise(lease_fd, job, output)
         output.send(event)
         return exit_code

@@ -48,7 +48,8 @@ def context_window_tokens(value):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Run Claude Code through its SDK; return JSON events."
+        description="Run Claude Code through its SDK; return JSON events.",
+        epilog="For event waiting, see: claude_task.py wait --help",
     )
     parser.add_argument("--cwd", required=True, type=Path)
     parser.add_argument("--title", help="short task name for the execution summary")
@@ -120,6 +121,14 @@ def emit_error(base, status, error):
     return 2
 
 
+def config_directory():
+    return (
+        Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude")))
+        .expanduser()
+        .resolve()
+    )
+
+
 def prepare(args):
     cwd = args.cwd.expanduser().resolve()
     if not cwd.is_dir():
@@ -135,11 +144,7 @@ def prepare(args):
     executable = shutil.which("claude")
     if not executable:
         raise ValueError("claude was not found in PATH")
-    config = (
-        Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude")))
-        .expanduser()
-        .resolve()
-    )
+    config = config_directory()
     history = config / "projects"
     try:
         history.mkdir(parents=True, exist_ok=True)
@@ -216,9 +221,34 @@ def launch(job):
             process.wait()
 
 
+def wait_command():
+    from _wait import wait_for_event
+
+    parser = argparse.ArgumentParser(description="Wait for an input request or result.")
+    parser.add_argument("run_id", type=uuid.UUID)
+    parser.add_argument("--timeout", type=positive_seconds, default=50)
+    args = parser.parse_args(sys.argv[2:])
+    run_id = str(args.run_id)
+    code = 0
+    try:
+        event = wait_for_event(config_directory(), run_id, args.timeout)
+    except TimeoutError:
+        event = {"type": "wait_timeout", "run_id": run_id}
+    except KeyboardInterrupt:
+        event = {"type": "wait_cancelled", "run_id": run_id}
+        code = 130
+    except (OSError, ValueError, OverflowError) as exc:
+        event = {"type": "wait_error", "run_id": run_id, "error": str(exc)}
+        code = 2
+    print(json.dumps(event, ensure_ascii=False), flush=True)
+    return code
+
+
 def main():
     if sys.version_info < (3, 11):
         return emit_error({}, "unavailable", "Python 3.11 or newer is required")
+    if sys.argv[1:2] == ["wait"]:
+        return wait_command()
     args = parse_args()
     try:
         job = prepare(args)
