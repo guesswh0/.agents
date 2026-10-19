@@ -330,9 +330,10 @@ class AdapterRulesTests(unittest.TestCase):
         self.assertEqual(approvals.denials, [])
 
     def test_cli_context_bounds_and_timeout_alias(self):
+        self.assertIsNone(claude_task.context_window_tokens("-1"))
         for value in ("100000", "1000000"):
             self.assertEqual(claude_task.context_window_tokens(value), int(value))
-        for value in ("99999", "1000001", "0", "-1", "text"):
+        for value in ("99999", "1000001", "0", "-2", "native", "text"):
             with (
                 self.subTest(value=value),
                 self.assertRaises((argparse.ArgumentTypeError, ValueError)),
@@ -341,7 +342,9 @@ class AdapterRulesTests(unittest.TestCase):
         with mock.patch.object(
             sys, "argv", ["claude_task.py", "--cwd", ".", "--timeout", "12"]
         ):
-            self.assertEqual(claude_task.parse_args().idle_timeout, 12)
+            args = claude_task.parse_args()
+            self.assertEqual(args.idle_timeout, 12)
+            self.assertEqual(args.context_window, 300000)
         with (
             mock.patch.object(
                 sys, "argv", ["claude_task.py", "--cwd", ".", "--context-window", "0"]

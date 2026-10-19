@@ -25,7 +25,7 @@ python3 /absolute/path/to/claude-agent/scripts/claude_task.py \
 
 `--model` and `--effort` are independent optional overrides. Omitted values use Claude Code's native defaults.
 
-Auto-compaction is enabled for this invocation without changing saved settings. Set `--context-window TOKENS` only for a requested auto-compaction window; otherwise native settings apply.
+Auto-compaction is enabled for this invocation without changing saved settings. The default window is 300000 tokens. Set `--context-window TOKENS` only for a requested override; `-1` leaves the window to Claude's settings and inherited environment. Repeat a custom window on resume.
 
 Keep stdin open (`exec_command` with `tty: true` in Codex). On `approval_required` or `question_required`, follow [User input](references/input.md) to relay the request and return the user's response.
 

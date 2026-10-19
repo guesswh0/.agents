@@ -227,19 +227,31 @@ class AdapterTests(unittest.TestCase):
                 self.assertEqual(result["requested_model"], model)
                 self.assertEqual(result["effort"], effort)
 
-    def test_autocompact_is_session_scoped_without_a_context_override(self):
+    def test_default_context_window_is_session_scoped_on_new_and_resumed_runs(self):
         config = Path(self.env["CLAUDE_CONFIG_DIR"])
         config.mkdir()
         settings = config / "settings.json"
-        original = '{"autoCompactEnabled": false, "env": {"DISABLE_COMPACT": "1"}}\n'
+        original = (
+            '{"autoCompactEnabled": false, "autoCompactWindow": 500000, '
+            '"env": {"DISABLE_COMPACT": "1", '
+            '"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "600000"}}\n'
+        )
         settings.write_text(original)
-        self.env.update(DISABLE_COMPACT="1", DISABLE_AUTO_COMPACT="1")
+        self.env.update(
+            DISABLE_COMPACT="1",
+            DISABLE_AUTO_COMPACT="1",
+            CLAUDE_CODE_AUTO_COMPACT_WINDOW="700000",
+        )
         for arguments in ([], ["--resume", str(uuid.uuid4())]):
             with self.subTest(arguments=arguments):
                 result = self.finish(self.start(*arguments))
                 self.assertEqual(result["status"], "completed")
                 options = json.loads(result["result"])["options"]
-                expected_env = {"DISABLE_COMPACT": "0", "DISABLE_AUTO_COMPACT": "0"}
+                expected_env = {
+                    "DISABLE_COMPACT": "0",
+                    "DISABLE_AUTO_COMPACT": "0",
+                    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "300000",
+                }
                 self.assertEqual(
                     json.loads(options["settings"]),
                     {
@@ -252,6 +264,7 @@ class AdapterTests(unittest.TestCase):
                 )
                 self.assertEqual(settings.read_text(), original)
                 self.assertEqual(self.env["DISABLE_COMPACT"], "1")
+                self.assertEqual(self.env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "700000")
                 self.assertEqual(
                     options["setting_sources"], ["user", "project", "local"]
                 )
@@ -291,14 +304,53 @@ class AdapterTests(unittest.TestCase):
             json.loads(options["settings"])["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"],
             "253123",
         )
+        repeated = self.finish(
+            self.start("--resume", first["session_id"], "--context-window", "253123")
+        )
+        options = json.loads(repeated["result"])["options"]
+        self.assertEqual(options["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "253123")
+        self.assertEqual(
+            json.loads(options["settings"])["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"],
+            "253123",
+        )
         second = self.finish(self.start("--resume", first["session_id"]))
         options = json.loads(second["result"])["options"]
-        self.assertNotIn("CLAUDE_CODE_AUTO_COMPACT_WINDOW", options["env"])
-        self.assertNotIn(
-            "CLAUDE_CODE_AUTO_COMPACT_WINDOW", json.loads(options["settings"])["env"]
+        self.assertEqual(options["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "300000")
+        self.assertEqual(
+            json.loads(options["settings"])["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"],
+            "300000",
         )
         self.assertEqual(settings.read_text(), original)
         self.assertEqual(self.env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "500000")
+
+    def test_no_window_override_leaves_claude_configuration_in_control(self):
+        config = Path(self.env["CLAUDE_CONFIG_DIR"])
+        config.mkdir()
+        settings = config / "settings.json"
+        original = '{"autoCompactWindow": 500000}\n'
+        settings.write_text(original)
+        for inherited in (None, "600000"):
+            if inherited is None:
+                self.env.pop("CLAUDE_CODE_AUTO_COMPACT_WINDOW", None)
+            else:
+                self.env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = inherited
+            for resume in ([], ["--resume", str(uuid.uuid4())]):
+                with self.subTest(inherited=inherited, resume=resume):
+                    result = self.finish(self.start("--context-window", "-1", *resume))
+                    self.assertEqual(result["status"], "completed")
+                    options = json.loads(result["result"])["options"]
+                    self.assertNotIn("CLAUDE_CODE_AUTO_COMPACT_WINDOW", options["env"])
+                    self.assertNotIn(
+                        "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+                        json.loads(options["settings"])["env"],
+                    )
+                    self.assertTrue(
+                        json.loads(options["settings"])["autoCompactEnabled"]
+                    )
+                    self.assertEqual(settings.read_text(), original)
+                    self.assertEqual(
+                        self.env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"), inherited
+                    )
 
     def test_worker_crash_has_a_summary(self):
         result = self.finish(self.start(case="crash"))

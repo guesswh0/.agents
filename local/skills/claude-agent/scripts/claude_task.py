@@ -37,9 +37,11 @@ def session_uuid(value):
 
 def context_window_tokens(value):
     count = int(value)
+    if count == -1:
+        return None
     if not 100000 <= count <= 1000000:
         raise argparse.ArgumentTypeError(
-            "context window must be 100000 to 1000000 tokens"
+            "context window must be -1 or 100000 to 1000000 tokens"
         )
     return count
 
@@ -56,7 +58,12 @@ def parse_args():
     parser.add_argument(
         "--context-window",
         type=context_window_tokens,
-        help="auto-compaction window in tokens (100000-1000000); defaults to native settings",
+        default=Job.context_window,
+        metavar="TOKENS",
+        help=(
+            "auto-compaction window in tokens (100000-1000000); "
+            "default: %(default)s; -1 uses Claude's settings and environment"
+        ),
     )
     parser.add_argument(
         "--effort",

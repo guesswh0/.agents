@@ -66,7 +66,7 @@ python3 "$skill_root/scripts/claude_task.py" --help
 | `--cwd` | Required working directory for Claude. |
 | `--title` | Short task name for the chat summary; otherwise the first prompt line is used. |
 | `--model` | Optional model override; accepts a name or alias supported by the CLI. |
-| `--context-window` | Optional auto-compaction window in tokens (100000-1000000), capped at the model's capacity. Omit to use native settings. |
+| `--context-window` | Auto-compaction window in tokens (100000-1000000), capped at the model's capacity. Defaults to 300000 on every invocation, including resume. Use `-1` for no adapter window override, keeping Claude's settings and inherited environment. |
 | `--effort` | Optional effort override: `low`, `medium`, `high`, `xhigh`, or `max`; support depends on the model and CLI. |
 | `--access` | Built-in tool profile: `none`, `read`, or `edit`. Defaults to `read`. |
 | `--allow-command` | Additional Bash permission rule. Repeatable; for example, `--allow-command 'git diff *'`. |
@@ -80,6 +80,10 @@ python3 "$skill_root/scripts/claude_task.py" --help
 Briefs use `verbatim_prompts`: file mentions and slash commands remain literal. Claude's automatic per-turn context is deferred until after its first tool call.
 
 Auto-compaction is enabled for each invocation; saved Claude settings are unchanged.
+The configured window controls when Claude compacts history, not the model's context capacity.
+Positive windows override saved settings and the inherited `CLAUDE_CODE_AUTO_COMPACT_WINDOW` for that invocation.
+Repeat a custom window on resume; omitting the flag selects the adapter's default again.
+See [Claude Code's auto-compaction configuration](https://code.claude.com/docs/en/model-config#set-the-auto-compact-window) for native precedence and model limits.
 
 ### Permissions and questions
 

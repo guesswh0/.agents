@@ -23,7 +23,7 @@ class Job:
     resume: str | None = None
     model: str | None = None
     effort: str | None = None
-    context_window: int | None = None
+    context_window: int | None = 300000
     access: str = "read"
     allow_command: list[str] = field(default_factory=list)
     permission_mode: str | None = None
