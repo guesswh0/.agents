@@ -150,8 +150,7 @@ def execution_summary(job, usage, tasks, duration_ms, models):
         "agent_count": None if workflow else 1,
         "workflows": [],
     }
-    if workflow:
-        summary["token_scope"] = "workflow_agents"
+    summary["token_scope"] = "workflow_agents" if workflow else "result_main_loop"
     warnings = []
     try:
         if workflow:

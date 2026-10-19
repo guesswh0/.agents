@@ -170,6 +170,7 @@ class PresentationTests(unittest.TestCase):
             self.job, usage, {}, 40, ["actual", "<synthetic>"]
         )
         self.assertEqual(summary["tokens"], 40)
+        self.assertEqual(summary["token_scope"], "result_main_loop")
         self.assertEqual(
             summary["configurations"], [{"model": "actual", "effort": "high"}]
         )
