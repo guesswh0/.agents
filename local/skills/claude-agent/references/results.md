@@ -33,3 +33,14 @@ These are illustrative values. Use `summary.workflows[].phases` for phase rows a
 - Workflow metrics come from Claude's saved workflow JSON, matched to task IDs observed in this invocation. Previous workflows in a resumed session are excluded. Label totals as **workflow agents**: native `totalTokens` covers workflow agents; coordinator usage is not added to it. The source files are internal Claude data and may change; missing data stays unknown.
 - Phase time is the span from the earliest agent start to the latest finish. Workflow time uses native start and duration; for several workflows it is their overall span. Parallel durations are not added. Workflow orchestration gaps can make its duration longer than the phase times.
 - Show the actual final status. Partial or missing statistics do not establish successful completion.
+
+## Detailed metrics
+
+The final event and its retained `result.json` include `metrics` for diagnostics. Keep the default chat summary above; show details when relevant to the request.
+
+- `sdk_result` preserves `usage`, `model_usage`, `num_turns`, `duration_ms`, and `duration_api_ms` from the latest SDK `ResultMessage` observed in this invocation. Intermediate results and message-level usage are not added to these counters. Missing values remain `null`; the whole object is `null` when no SDK result arrived.
+- `compactions` lists observed `compact_boundary` events from this session, retaining each event's `uuid` and `compact_metadata` (including `trigger` and `pre_tokens` when supplied). Repeated UUIDs are kept once; events without UUIDs remain separate. `[]` means none were observed; `null` means the worker did not return its observations. An interrupted run can have partial observations.
+
+Metrics travel with the existing `run_id`; a resumed invocation starts a new observation set. No conversation history is scanned and compaction observations do not wake `wait`. A configured context window alone is not evidence of compaction. The SDK documents the confirmation event in [Compact history](https://code.claude.com/docs/en/agent-sdk/slash-commands#compact-history-with-compact).
+
+SDK durations retain their native meaning and are separate from `summary.duration_ms`, which excludes user-input waits for single-agent runs. Their difference is not a measurement of tool execution time. For workflows, `summary` still covers workflow agents; the SDK snapshot is separate and must not be added to that total. These metrics do not include the calling Codex session's usage.

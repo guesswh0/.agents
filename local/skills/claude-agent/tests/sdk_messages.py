@@ -25,6 +25,20 @@ def result_message(session_id=SESSION, **fields):
     )
 
 
+def compact_boundary(session_id=SESSION, **fields):
+    return sdk.SystemMessage(
+        subtype="compact_boundary",
+        data={
+            "type": "system",
+            "subtype": "compact_boundary",
+            "session_id": session_id,
+            "uuid": "compact-1",
+            "compact_metadata": {"trigger": "auto", "pre_tokens": 300123},
+            **fields,
+        },
+    )
+
+
 def workflow_started(task_id="task-0", description="test workflow"):
     return sdk.TaskStartedMessage(
         subtype="task_started",

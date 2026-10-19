@@ -57,6 +57,10 @@ class LatestResult:
     result: str | None = None
     errors: list[str] | None = None
     usage: dict[str, Any] | None = None
+    model_usage: dict[str, Any] | None = None
+    num_turns: int | None = None
+    duration_ms: int | None = None
+    duration_api_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -70,6 +74,7 @@ class Outcome:
     result_sequence: int = 0
     completion_sequence: int = 0
     duration_ms: int | None = None
+    compactions: list[dict[str, Any]] | None = None
     reason: str | None = None
     error: str | None = None
 

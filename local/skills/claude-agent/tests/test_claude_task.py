@@ -142,6 +142,7 @@ class AdapterTests(unittest.TestCase):
                     "workflows",
                     "permission_denials",
                     "summary",
+                    "metrics",
                     "answer_file",
                     "presentation_warnings",
                 }
@@ -223,6 +224,54 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertEqual(json.loads(result["result"])["prompt"], prompt)
         self.assertEqual(self.finish_wait(self.start_wait(result["run_id"])), result)
+
+    def test_metrics_are_retained_without_waking_wait_and_reset_on_resume(self):
+        process = self.start(case="controlled_metrics")
+        run_id = self.next_event(process, "started")["run_id"]
+        self.wait_for_file("metrics-ready")
+        self.assertEqual(
+            self.finish_wait(self.start_wait(run_id, 0.1))["type"], "wait_timeout"
+        )
+        (self.project / "release-result").touch()
+        result = self.finish(process)
+        expected = {
+            "sdk_result": {
+                "usage": {
+                    "input_tokens": 100,
+                    "output_tokens": 20,
+                    "cache_read_input_tokens": 30,
+                    "cache_creation_input_tokens": 40,
+                },
+                "model_usage": {
+                    "claude-test": {"inputTokens": 100, "outputTokens": 20}
+                },
+                "num_turns": 4,
+                "duration_ms": 800,
+                "duration_api_ms": 500,
+            },
+            "compactions": [
+                {
+                    "uuid": "compact-1",
+                    "compact_metadata": {"trigger": "auto", "pre_tokens": 300123},
+                }
+            ],
+        }
+        self.assertEqual(result["metrics"], expected)
+        self.assertEqual(result["summary"]["tokens"], 190)
+        self.assertEqual(self.finish_wait(self.start_wait(run_id)), result)
+        saved = (
+            Path(self.env["CLAUDE_CONFIG_DIR"])
+            / "claude-agent"
+            / "runs"
+            / run_id
+            / "result.json"
+        )
+        self.assertEqual(json.loads(saved.read_text()), result)
+        resumed = self.finish(self.start("--resume", result["session_id"]))
+        self.assertNotEqual(resumed["run_id"], run_id)
+        self.assertEqual(resumed["metrics"]["compactions"], [])
+        self.assertEqual(resumed["metrics"]["sdk_result"]["num_turns"], 1)
+        self.assertEqual(resumed["summary"]["tokens"], 190)
 
     def test_model_and_effort_only_override_when_requested(self):
         cases = [
@@ -370,6 +419,7 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertIsNone(result["summary"]["tokens"])
         self.assertIsNone(result["answer_file"])
+        self.assertEqual(result["metrics"], {"sdk_result": None, "compactions": None})
 
     def test_unset_config_directory_stays_unset_for_native_auth(self):
         spec = importlib.util.spec_from_file_location("entrypoint", ADAPTER)
@@ -428,6 +478,8 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["summary"]["tokens"], 123)
         self.assertEqual(result["summary"]["duration_ms"], 500)
+        self.assertEqual(result["metrics"]["sdk_result"]["usage"]["input_tokens"], 100)
+        self.assertEqual(result["metrics"]["sdk_result"]["duration_ms"], 0)
         phase = result["summary"]["workflows"][0]["phases"][0]
         self.assertEqual(phase["title"], "Check")
         self.assertEqual(phase["duration_ms"], 400)

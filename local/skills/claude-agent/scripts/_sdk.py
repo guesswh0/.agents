@@ -298,6 +298,8 @@ class Results:
         self.result_sequence = 0
         self.completion_sequence = 0
         self.last_progress = 0
+        self.compactions = []
+        self.compaction_ids = set()
 
     def accept(self, message):
         self.sequence += 1
@@ -315,6 +317,29 @@ class Results:
             self.result_sequence = self.sequence
             self.models.update(message.model_usage or {})
             self.denials.extend(message.permission_denials or [])
+        elif (
+            isinstance(message, self.sdk.SystemMessage)
+            and message.subtype == "compact_boundary"
+        ):
+            data = message.data
+            if data.get("session_id") not in (None, self.job.session_id):
+                return
+            event_id = data.get("uuid")
+            if not isinstance(event_id, str) or not event_id:
+                event_id = None
+            if event_id is not None:
+                if event_id in self.compaction_ids:
+                    return
+                self.compaction_ids.add(event_id)
+            metadata = data.get("compact_metadata")
+            self.compactions.append(
+                {
+                    "uuid": event_id,
+                    "compact_metadata": metadata
+                    if isinstance(metadata, dict)
+                    else None,
+                }
+            )
         elif isinstance(message, self.sdk.TaskStartedMessage):
             if message.task_type in ("workflow", "local_workflow"):
                 self.tasks[message.task_id] = {
@@ -361,6 +386,10 @@ class Results:
                 subtype=latest.subtype,
                 errors=latest.errors,
                 usage=latest.usage,
+                model_usage=latest.model_usage,
+                num_turns=latest.num_turns,
+                duration_ms=latest.duration_ms,
+                duration_api_ms=latest.duration_api_ms,
             )
             if latest is not None
             else None,
@@ -372,6 +401,7 @@ class Results:
             result_sequence=self.result_sequence,
             completion_sequence=self.completion_sequence,
             duration_ms=round(approvals.clock.elapsed() * 1000),
+            compactions=self.compactions,
             reason=reason,
             error=error,
         )

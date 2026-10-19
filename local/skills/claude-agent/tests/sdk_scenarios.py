@@ -10,6 +10,7 @@ import time
 from claude_agent_sdk import ToolPermissionContext
 
 from sdk_messages import (
+    compact_boundary,
     result_message,
     stream_event,
     workflow_started,
@@ -135,6 +136,25 @@ async def query(prompt, options):
         if case == "hidden_thinking_then_idle":
             await asyncio.sleep(30)
         yield result_message(session, result="finished after sustained activity")
+        return
+    elif case == "controlled_metrics":
+        event = compact_boundary(session)
+        yield event
+        yield event
+        yield result_message(
+            session, usage={"input_tokens": 10000, "output_tokens": 1000}
+        )
+        (cwd / "metrics-ready").write_text("1")
+        while not (cwd / "release-result").exists():
+            await asyncio.sleep(0.01)
+        yield result_message(
+            session,
+            result="finished",
+            num_turns=4,
+            duration_ms=800,
+            duration_api_ms=500,
+            model_usage={"claude-test": {"inputTokens": 100, "outputTokens": 20}},
+        )
         return
     elif case in {"controlled_interaction", "controlled_large_question"}:
         while not (cwd / "release-question").exists():

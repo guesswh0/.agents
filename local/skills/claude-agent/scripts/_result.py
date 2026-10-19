@@ -65,6 +65,18 @@ def finalize(job: Job, outcome: Outcome | None = None, reason=None, error=None):
         "workflows": tasks,
         "permission_denials": denials,
         "summary": summary,
+        "metrics": {
+            "sdk_result": {
+                "usage": latest.usage,
+                "model_usage": latest.model_usage,
+                "num_turns": latest.num_turns,
+                "duration_ms": latest.duration_ms,
+                "duration_api_ms": latest.duration_api_ms,
+            }
+            if latest is not None
+            else None,
+            "compactions": observation.compactions,
+        },
         "answer_file": answer_file,
         "presentation_warnings": warnings,
     }

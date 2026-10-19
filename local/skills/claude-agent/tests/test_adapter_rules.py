@@ -13,6 +13,7 @@ import claude_agent_sdk as sdk
 
 from sdk_messages import (
     SESSION,
+    compact_boundary,
     result_message,
     stream_event,
     workflow_started,
@@ -148,7 +149,9 @@ class AdapterRulesTests(unittest.TestCase):
         self.assertEqual(decoded.base["requested_model"], job.model)
         self.assertNotIn("base", asdict(job))
         self.assertNotIn("prompt_file", asdict(job))
-        complete = self.observed([workflow_started(), result_message(result="Кедр")])
+        complete = self.observed(
+            [workflow_started(), compact_boundary(), result_message(result="Кедр")]
+        )
         for outcome in (complete, Outcome(reason="dependency_missing"), Outcome()):
             with self.subTest(outcome=outcome):
                 restored = Outcome.from_event(
@@ -159,6 +162,131 @@ class AdapterRulesTests(unittest.TestCase):
         event["assistant_modelz"] = []
         with self.assertRaises(TypeError):
             Outcome.from_event(event)
+
+    def test_sdk_metrics_keep_the_latest_snapshot_without_summing_messages(self):
+        usage = {
+            "input_tokens": 12,
+            "output_tokens": 7,
+            "cache_creation_input_tokens": 20,
+            "cache_read_input_tokens": 300,
+            "cache_creation": {"ephemeral_5m_input_tokens": 20},
+        }
+        model_usage = {
+            "main": {"inputTokens": 10, "outputTokens": 5},
+            "auxiliary": {"inputTokens": 2, "outputTokens": 2},
+        }
+        latest = result_message(
+            usage=usage,
+            model_usage=model_usage,
+            num_turns=4,
+            duration_ms=800,
+            duration_api_ms=500,
+        )
+        outcome = self.observed(
+            [
+                result_message(usage={"input_tokens": 10000, "output_tokens": 1000}),
+                sdk.AssistantMessage(
+                    content=[], model="main", message_id="same", usage=usage
+                ),
+                sdk.AssistantMessage(
+                    content=[], model="main", message_id="same", usage=usage
+                ),
+                latest,
+                latest,
+            ]
+        )
+        outcome = Outcome.from_event(json.loads(json.dumps(outcome.to_event())))
+        event, _ = finalize(self.job, outcome)
+        self.assertEqual(
+            event["metrics"]["sdk_result"],
+            {
+                "usage": usage,
+                "model_usage": model_usage,
+                "num_turns": 4,
+                "duration_ms": 800,
+                "duration_api_ms": 500,
+            },
+        )
+        self.assertEqual(event["summary"]["tokens"], 339)
+
+    def test_missing_metrics_remain_unknown_and_sdk_zeroes_are_preserved(self):
+        for outcome, expected_compactions in (
+            (None, None),
+            (Outcome(reason="dependency_missing"), None),
+            (self.observed([]), []),
+        ):
+            with self.subTest(outcome=outcome):
+                event, _ = finalize(self.job, outcome)
+                self.assertEqual(
+                    event["metrics"],
+                    {"sdk_result": None, "compactions": expected_compactions},
+                )
+        event, _ = finalize(
+            self.job,
+            self.observed(
+                [
+                    result_message(
+                        usage=None,
+                        model_usage=None,
+                        num_turns=0,
+                        duration_ms=0,
+                        duration_api_ms=0,
+                        is_error=True,
+                        subtype="error_during_execution",
+                    )
+                ]
+            ),
+        )
+        self.assertEqual(event["status"], "failed")
+        self.assertEqual(
+            event["metrics"]["sdk_result"],
+            {
+                "usage": None,
+                "model_usage": None,
+                "num_turns": 0,
+                "duration_ms": 0,
+                "duration_api_ms": 0,
+            },
+        )
+
+    def test_compactions_require_native_confirmation_and_deduplicate_only_ids(self):
+        confirmed = compact_boundary()
+        anonymous = compact_boundary(uuid=None, compact_metadata=None)
+        results = Results(self.job, sdk)
+        with mock.patch("_sdk.emit") as emit:
+            for message in (
+                sdk.SystemMessage(subtype="init", data={"context_window": 300000}),
+                sdk.AssistantMessage(
+                    content=[sdk.TextBlock(text="Compaction completed")], model="main"
+                ),
+                confirmed,
+                confirmed,
+                compact_boundary(uuid="compact-2"),
+                compact_boundary(session_id="other", uuid="foreign"),
+                anonymous,
+                anonymous,
+            ):
+                results.accept(message)
+            emit.assert_not_called()
+        outcome = results.outcome(Approvals(self.job, Clock(), sdk), reason="cancelled")
+        event, _ = finalize(self.job, outcome)
+        self.assertEqual(event["status"], "cancelled")
+        self.assertIsNone(event["metrics"]["sdk_result"])
+        self.assertEqual(
+            event["metrics"]["compactions"],
+            [
+                {
+                    "uuid": "compact-1",
+                    "compact_metadata": confirmed.data["compact_metadata"],
+                },
+                {
+                    "uuid": "compact-2",
+                    "compact_metadata": confirmed.data["compact_metadata"],
+                },
+                {"uuid": None, "compact_metadata": None},
+                {"uuid": None, "compact_metadata": None},
+            ],
+        )
 
     def test_result_status_and_export_follow_adapter_rules(self):
         success = result_message(result="answer")
