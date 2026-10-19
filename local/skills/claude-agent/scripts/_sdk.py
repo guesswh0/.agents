@@ -408,6 +408,7 @@ async def run(job, sdk):
         permission_mode=job.permission_mode,
         env={**job.claude_env, **session_env},
         can_use_tool=approvals.decide,
+        max_buffer_size=16 * 1024 * 1024,
         include_partial_messages=True,
         verbatim_prompts=True,
     )
