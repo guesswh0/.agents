@@ -9,7 +9,7 @@ Run [scripts/claude_task.py](scripts/claude_task.py).
 
 ## Run a task
 
-Use the current project's directory unless the task names another directory or worktree. Give Claude the task, relevant context from this chat, allowed changes, and expected result. Claude loads its native project and global `CLAUDE.md` files, including symlink targets; leave those files for Claude to discover.
+Use the current project's directory unless the task names another directory or worktree. Give Claude the current request, relevant context from this chat, allowed changes, and expected result. Include agreed decisions, constraints, and acceptance criteria where relevant. Preserve requests for advice or discussion as such. Claude loads its native project and global `CLAUDE.md` files, including symlink targets; leave those files for Claude to discover.
 
 Briefs are passed verbatim: `@path` and slash commands stay literal. Claude may receive per-turn context such as nested rules and skill listings after its first tool call.
 
@@ -41,7 +41,7 @@ Output is newline-delimited JSON. Read until the single final `type: result` eve
 
 Present the compact execution summary using [Results](references/results.md): one line for a single agent, one row per separate agent run, and phase totals only for native Claude workflows. Use plain Markdown without HTML wrappers. Set `--title` to a short task name in the user's language.
 
-Keep `session_id`, `cwd`, any explicit model/effort overrides, and a brief task summary in this chat and any context handoff. Continue with the same directory and `--resume SESSION_ID`; calls to one session must be sequential. Separate sessions can handle independent tasks. The final `models` field reports the actual models used.
+Keep `session_id`, `cwd`, any explicit model/effort overrides, and a brief task summary in this chat and any context handoff. Continue with the same directory and `--resume SESSION_ID`; calls to one session must be sequential. On resume, send the follow-up request and any relevant context not yet shared with that session, including new facts, feedback, or changed decisions. Avoid repeating context already provided. Separate sessions can handle independent tasks. The final `models` field reports the actual models used.
 
 `needs_permission` reports denied tool requests; `denied` reports a declined workflow or closed input channel. For cancellation, timeout, or an ambiguous failure, inspect project changes before resuming. A returned ID on a failed call does not prove the history was saved.
 
