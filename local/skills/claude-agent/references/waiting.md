@@ -9,19 +9,27 @@ Each invocation has its own run ID, even when resuming the same session.
 Run a separate command with the same `CLAUDE_CONFIG_DIR`:
 
 ```sh
-python3 /absolute/path/to/claude-agent/scripts/claude_task.py wait RUN_UUID --timeout 50
+python3 /absolute/path/to/claude-agent/scripts/claude_task.py wait RUN_UUID --timeout 300
 ```
 
 This command waits through a local socket and exits when it receives an input request, a terminal result, or its own timeout.
 The wait process has no SDK worker and does not read Claude's conversation history.
-Choose a timeout within the host's allowed wait interval.
-When the host returns a process handle before the wait command exits, wait on that handle.
+Keep each host wait within its allowed interval; the wait command can span several host waits.
+When the host returns a process handle before the wait command exits, continue waiting on that handle.
+
+In Codex, launch `wait` with `exec_command` using `yield_time_ms: 1000`.
+Poll its process handle with `write_stdin`, empty `chars`, and `yield_time_ms: 55000`.
+When wrapping this poll in `functions.exec`, put `// @exec: {"yield_time_ms": 60000}` on the first line so the outer wrapper outlasts the inner wait.
+If the wrapper returns a cell ID, continue that cell with `functions.wait` using `yield_time_ms: 55000`.
+On an empty return with a live handle, continue the same wait; reserve history reads for acceptance or diagnosis of a failure.
+New user messages may wait until the current host wait returns, up to about 55 seconds plus model response time.
+Claude input requests and terminal results end the wait as soon as they arrive.
 
 | Event | Action |
 | --- | --- |
 | `approval_required` / `question_required` | Follow [User input](input.md). Send the reply to the original main process, not the wait process. |
 | `result` | Inspect the task status and result. Only `status: completed` reports successful execution. |
-| `wait_timeout` | The wait interval expired. The main run is unaffected; wait again when needed. |
+| `wait_timeout` | The wait interval expired. The main run is unaffected; start a new wait for the same `run_id`. |
 | `wait_error` | Delivery failed or the run is unknown. Inspect the main process; this is not a task result. |
 | `wait_cancelled` | The wait command received an interrupt. The main run is unaffected. |
 
