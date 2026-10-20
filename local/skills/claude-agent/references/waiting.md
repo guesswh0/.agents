@@ -16,6 +16,7 @@ This command waits through a local socket and exits when it receives an input re
 The wait process has no SDK worker and does not read Claude's conversation history.
 Keep each host wait within its allowed interval; the wait command can span several host waits.
 When the host returns a process handle before the wait command exits, continue waiting on that handle.
+If the host requires a periodic comment while waiting, report only that no new event has arrived and waiting continues; do not read history for the update.
 
 In Codex, launch `wait` with `exec_command` using `yield_time_ms: 1000`.
 Poll its process handle with `write_stdin`, empty `chars`, and `yield_time_ms: 55000`.
