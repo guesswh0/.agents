@@ -37,6 +37,7 @@ Claude input requests and terminal results end the wait as soon as they arrive.
 Exit code 0 means the wait command delivered an event or timed out, not that the task succeeded.
 A wait error exits with 2; an interrupted wait exits with 130.
 The main run's idle and input timeouts remain separate.
+The supervisor already monitors Claude activity; if the main run's internal idle timeout expires, it stops the run and emits a terminal result.
 
 An unresolved input request is returned again on subsequent waits, with the same request ID and hash.
 Handle each request once.
