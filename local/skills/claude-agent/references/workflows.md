@@ -15,7 +15,7 @@ When a Workflow call requires confirmation, inspect `tool_input.script` and the 
 
 ## Completion and interruption
 
-Expect `workflow_started`, periodic `progress`, and `workflow_finished`. If native permissions require confirmation, `approval_accepted` comes before execution. Continue reading until `type: result`; a workflow completion event alone does not include the coordinator's final synthesis.
+Claude coordinates the agents inside the workflow. The calling session uses the common [Event waiting](waiting.md) protocol with the invocation's `run_id` until it receives `type: result`.
 
 A plain answer without an observed workflow is `workflow_not_started`. A failed, unfinished, or unsynthesized workflow is `incomplete`. No automatic retry is performed by the adapter.
 
