@@ -2,6 +2,8 @@
 
 Add `--workflow` and use a brief that explicitly asks Claude to use a dynamic workflow.
 
+By default, let the Claude coordinator design the pipeline and return its proposal to the calling session for user approval before execution. If the user wants to shape or supply the pipeline here, pass those choices to the coordinator.
+
 ```sh
 python3 /absolute/path/to/claude-agent/scripts/claude_task.py \
   --cwd /absolute/path/to/project \
