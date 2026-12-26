@@ -5,7 +5,7 @@ argument-hint: "anything: a term, a ticket, a decision, a question"
 ---
 
 The project has outgrown what one head can hold.
-The user knows it, but the details have covered the point, and they want the point back.
+The user knows the subject, but the details have covered the point, and they want the point back.
 
 Find the **gist**: the idea from which the details follow.
 A shortened list of the details is not it.
@@ -22,8 +22,8 @@ When sources disagree, or the reason is not recorded, say so; mark a guess as a 
 ## Tell it
 
 Start with the gist, then why it is so.
-Speak as one engineer to another, in short theses made of full sentences.
-Bring up a decision that hides in the details when the user would want to know it was made.
+Speak as one engineer to another, in short points, each a full sentence.
+Name the key decisions, even when the source buries them among minor ones.
 Give an example when the point is hard to see without one.
 
 Let the question set the shape and the length.
