@@ -23,7 +23,6 @@ When sources disagree, or the reason is not recorded, say so; mark a guess as a 
 
 Start with the gist, then why it is so.
 Speak as one engineer to another, in short points, each a full sentence.
-Name the key decisions, even when the source buries them among minor ones.
 Give an example when the point is hard to see without one.
 
 Let the question set the shape and the length.
